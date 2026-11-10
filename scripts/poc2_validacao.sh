@@ -24,6 +24,8 @@ done
 echo "== leave-one-arm-out $(date)"
 # Duas sementes: o custo por arm tem so 800 consultas.
 gefx disent loo --extra-seed 2
+# A condicao (2) da proposta: N-1 implementacoes sem o contrastivo (~7 h).
+gefx disent loo --technique regressao --extra-seed 2
 echo "== curva de diversidade $(date)"
 # O ultimo ponto (todos os arms menos o byod-mxr) e a execucao do leave-one-out
 # da mesma semente.

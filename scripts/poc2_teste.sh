@@ -14,6 +14,8 @@ gefx disent probe --split teste
 gefx disent between --run supcon --run supcon_s2 --run supcon_s3
 # O leave-one-out e a curva reaproveitam as execucoes da validacao.
 gefx disent loo --extra-seed 2 --split teste
+# A condicao (2) da proposta: N-1 implementacoes sem o contrastivo.
+gefx disent loo --technique regressao --extra-seed 2 --split teste
 gefx disent diversity --held-out byod-mxr --split teste
 gefx disent diversity --held-out byod-mxr --seed 2 --split teste \
   --results-dir results/disent/v2/validacao/encoder/diversidade_s2

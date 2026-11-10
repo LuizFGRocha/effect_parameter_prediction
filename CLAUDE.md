@@ -536,6 +536,42 @@ old encoder and protocol):
   `datasets/cross_impl` was rendered before this; re-render it before quoting
   distortion/flanger cross-impl numbers again.
 
+**Proposal-coherence review (2026-11-09, branch `revisao-2026-11`).** The proposal's
+question was whether a disentangled latent beats POC I *and* simply training with more
+implementations. Validation, 3 seeds, commit 1c5e3c2:
+
+- **Two readings of the same code.** `prototype` (`retrieval.prototypes`,
+  `retrieve_by_arm(by_prototype=True)`): one catalog item per (arm, level), the mean
+  code of its renders — the proposal's own catalog, and the report's main reading.
+  The 1-NN over individual renders stays as the second reading (and still selects the
+  checkpoint: no retraining). SupCon: 1-NN 66.5% / 0.96 dB → prototype 75.6 / 72.8 /
+  77.7% (75.4), 0.70 dB. The ~9 pt are content left in `z_e` deciding between
+  neighbouring levels.
+- **SupCon ties the regression** trained on the same data: regression direct readout
+  75.2 / 72.5 / 76.7% (74.8), 0.70 dB; by prototype 75.0%. Same at every ladder rung
+  (SupCon prototype / regression direct): poc1 60.8 / 61.1, poc1_media 71.6 / 71.8,
+  poc2 75.4 / 74.8, poc2_fundo 78.4 / 77.6. So the gain over B1 (49.8%) is multi-arm
+  training on Rnonlin-paired levels, not the contrastive loss; the answer to the
+  proposal's second question is no (seen arms). SupCon leads only in the 1-NN reading
+  (+2.3). The report and poster say so.
+- **Single-arm catalogs** (`retrieve_pairs`, `metrics["pairs"]`/`pair_summary`): the
+  proposal's use case, and the same-size control. SupCon prototype: other arm 74.8%,
+  own arm 75.9% (crossing costs ~1 pt), worst pair 64–71%; 1-NN 64.8 vs 68.4 (3.6 pt —
+  the pooled-catalog "1.8 pt" compared a 7× larger catalog with the diagonal).
+  Untrained: 30.8 vs 44.5.
+- **LOO by prototype** (2 seeds, seed-paired): lsp-tanh +1.3, lsp-sine +0.5,
+  pedalboard-tanh −2.6, lsp-arctan −3.2, dm-rat −20.2, byod-mxr −37.3, byod-bigmuff
+  −40.2, lsp-hardclip −41.4; mean −17.9 (1-NN −13.9). The prototype buys nothing on a
+  dissimilar unseen arm (33–37% in both readings): that error is systematic.
+  Diversity curve by prototype, k = 1…7: seed 1 25.6 26.1 23.1 25.1 23.5 42.8 43.2,
+  seed 2 31.5 29.6 27.1 24.1 25.9 42.0 28.7.
+- **Condition (2) of the proposal** = `gefx disent loo --technique regressao`
+  (`validacao/encoder/loo_regressao/`, `custo_*_direta` columns), launched 2026-11-09
+  via `scripts/poc2_revisao.sh`.
+- Open, the user's call: `poc2_fundo` (four blocks) is +3.0 pt by prototype in all
+  three seeds (+3.0 / +4.8 / +1.4); it was dropped when only the 1-NN existed
+  (+1.12, not significant). Going back means redoing controls, LOO and two heads.
+
 **Adding a pedal**: find its drive parameter with `gefx inspect-plugin <vst3>`, add it to
 the roster with a `sweep`, run `calibrate` (into a scratch `--levels`/`--curves` first:
 it rewrites every arm's knobs, see the review fixes above). It fits if its Rnonlin
