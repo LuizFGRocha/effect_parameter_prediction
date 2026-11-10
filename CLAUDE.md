@@ -568,9 +568,14 @@ implementations. Validation, 3 seeds, commit 1c5e3c2:
 - **Condition (2) of the proposal** = `gefx disent loo --technique regressao`
   (`validacao/encoder/loo_regressao/`, `custo_*_direta` columns), launched 2026-11-09
   via `scripts/poc2_revisao.sh`.
-- Open, the user's call: `poc2_fundo` (four blocks) is +3.0 pt by prototype in all
-  three seeds (+3.0 / +4.8 / +1.4); it was dropped when only the 1-NN existed
-  (+1.12, not significant). Going back means redoing controls, LOO and two heads.
+- **`poc2_fundo` stays out** (user, 2026-11-10): by prototype it is +3.0 pt in all
+  three seeds (+3.0 / +4.8 / +1.4; by 1-NN it was +1.12, not significant), but the
+  regression gains the same, so the tie doesn't change, and adopting it means redoing
+  controls, LOO and two heads. Don't reopen.
+- **Listening check**: the user checked the cross-arm equivalence of the `disent_v2`
+  levels by ear, informally, and was satisfied; no blind test. The report says so.
+- **The test pass waits** until everything is settled on validation (user,
+  2026-11-10); don't run `scripts/poc2_teste.sh` before they say so.
 
 **Adding a pedal**: find its drive parameter with `gefx inspect-plugin <vst3>`, add it to
 the roster with a `sweep`, run `calibrate` (into a scratch `--levels`/`--curves` first:
