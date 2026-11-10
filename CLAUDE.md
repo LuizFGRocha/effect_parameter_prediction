@@ -566,8 +566,16 @@ implementations. Validation, 3 seeds, commit 1c5e3c2:
   Diversity curve by prototype, k = 1…7: seed 1 25.6 26.1 23.1 25.1 23.5 42.8 43.2,
   seed 2 31.5 29.6 27.1 24.1 25.9 42.0 28.7.
 - **Condition (2) of the proposal** = `gefx disent loo --technique regressao`
-  (`validacao/encoder/loo_regressao/`, `custo_*_direta` columns), launched 2026-11-09
-  via `scripts/poc2_revisao.sh`.
+  (`validacao/encoder/loo_regressao/`, `custo_*_direta` columns; 2 seeds, finished
+  2026-11-10). **The regression transfers as well as SupCon**: unseen arm, direct
+  readout (SupCon by prototype): lsp-tanh 72.6 (75.2), lsp-sine 70.3 (74.0),
+  pedalboard-tanh 72.3 (72.8), lsp-arctan 74.6 (72.3), dm-rat 50.1 (47.9), byod-mxr
+  36.1 (36.0), byod-bigmuff 37.8 (36.8), lsp-hardclip 37.6 (35.4); mean 56.4 (56.3),
+  cost −17.4 (−17.9), 1.46 dB (1.47). So the answer to the proposal's second question
+  is no for unseen arms too. Per-arm centering + prototype helps the regression's 1-D
+  code and not `z_e`: mxr 36 → 60.5, hardclip 38 → 55.3, bigmuff 38 → 45.8 (both
+  seeds; unseen mean 62.8 vs SupCon 56.8) — much of the scalar's error on an unseen
+  pedal is a constant offset; transductive, so not comparable to the other columns.
 - **`poc2_fundo` stays out** (user, 2026-11-10): by prototype it is +3.0 pt in all
   three seeds (+3.0 / +4.8 / +1.4; by 1-NN it was +1.12, not significant), but the
   regression gains the same, so the tie doesn't change, and adopting it means redoing
