@@ -149,8 +149,14 @@ def test_a_run_writes_every_artifact_that_makes_it_reproducible(tmp_path):
     assert manifest["config"]["technique"] == "supcon"
     assert manifest["splits"]["train"] == len(ARMS) * (len(CONTENTS["train"]) - 40) * 4
     assert manifest["splits"]["val_query"] == len(ARMS) * 20 * 4
-    assert set(manifest["summary"]) == {"drive_exact", "mae_db",
-                                        "same_arm_drive_exact"}
+    assert set(manifest["summary"]) == {
+        "drive_exact", "mae_db", "same_arm_drive_exact",
+        "prototype_drive_exact", "prototype_mae_db",
+        "par_vizinho_exact", "par_vizinho_mesmo_exact",
+        "par_prototipo_exact", "par_prototipo_mesmo_exact"}
+    metrics = json.loads((out / "metrics_validacao.json").read_text())
+    # Um par por (arm da consulta, arm do catalogo, leitura), a diagonal inclusive.
+    assert len(metrics["pairs"]) == len(ARMS) ** 2 * 2
 
 
 def test_the_history_records_the_loss_and_the_validation_of_every_epoch(tmp_path):
@@ -289,6 +295,7 @@ def test_the_scalar_control_trains_reloads_and_is_read_without_a_catalog(tmp_pat
     manifest = train_module.train(_config(tmp_path, technique="regressao"), verbose=False)
     metrics = json.loads((tmp_path / "out" / "metrics_validacao.json").read_text())
     assert metrics["direct_readout"]["drive_level"]["chance"] == pytest.approx(0.25)
+    assert set(metrics["direct_readout"]["per_query_arm"]) == set(ARMS)
     assert {"direct_drive_exact", "direct_mae_db"} <= set(manifest["summary"])
     _, frame, codes = embed_run(tmp_path / "out", manifest["config"]["dataset_root"])
     assert codes.shape == (len(frame), 1)

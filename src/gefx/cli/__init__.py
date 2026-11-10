@@ -261,16 +261,18 @@ def _cmd_disent_loo(args: argparse.Namespace) -> None:
     from gefx.evaluation.loo import cost_file, leave_one_arm_out, transfer_cost
     from gefx.training.encoder import EncoderTrainConfig
 
-    raiz = _results_dir(args, "loo")
+    tecnica = args.technique or EncoderTrainConfig.technique
+    raiz = _results_dir(args, "loo" if tecnica == EncoderTrainConfig.technique
+                        else f"loo_{tecnica}")
     tabela = leave_one_arm_out(
         _dataset_root(args), raiz, steps=args.steps,
         seeds=list(dict.fromkeys([EncoderTrainConfig.seed if args.seed is None else args.seed,
                                   *(args.extra_seed or [])])),
-        split=args.split,
+        split=args.split, technique=tecnica,
     )
     # O encoder treinado com todos os arms, na pasta acima da do leave-one-out, nas
     # mesmas sementes.
-    custo = transfer_cost(tabela, raiz.parent, split=args.split)
+    custo = transfer_cost(tabela, raiz.parent, split=args.split, technique=tecnica)
     print()
     print(custo.to_string(index=False))
     print(f"\ncusto medio de nunca ter visto a implementacao: "
@@ -414,7 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     cross_eval.set_defaults(func=_cmd_cross_impl_eval)
 
     # gefx disent
-    from gefx.training.architecture import ARCHITECTURES, TECHNIQUES
+    from gefx.training.architecture import ARCHITECTURES, REGRESSION, TECHNIQUES
 
     disent = sub.add_parser("disent", help="POC II: recuperacao por um codigo de efeito desemaranhado.")
     disent_sub = disent.add_subparsers(dest="disent_command", required=True)
@@ -570,6 +572,10 @@ def build_parser() -> argparse.ArgumentParser:
     disent_loo.add_argument("--results-dir", default=None,
                             help="Padrao: <encoder>/loo; o custo de transferencia le o "
                                  "encoder com todos os arms na pasta acima.")
+    disent_loo.add_argument("--technique", default=None, choices=["supcon", REGRESSION],
+                            help="Padrao: supcon. regressao: N-1 implementacoes sem o "
+                                 "contrastivo (a condicao 2 da proposta), em "
+                                 "<encoder>/loo_regressao.")
     disent_loo.add_argument("--steps", type=int, default=None,
                             help="O teto de passos; padrao, o do train.")
     disent_loo.add_argument("--seed", type=int, default=None, help="Padrao, a do train.")

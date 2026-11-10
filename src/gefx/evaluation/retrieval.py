@@ -57,6 +57,36 @@ def center_by_arm(frame: pd.DataFrame, vectors: np.ndarray) -> np.ndarray:
     return out
 
 
+def prototypes(frame: pd.DataFrame, vectors: np.ndarray) -> Tuple[pd.DataFrame, np.ndarray]:
+    """Um item por (arm, nivel): a media dos codigos dos renders dele.
+
+    E o catalogo da proposta, "para cada configuracao, o vetor dos codigos
+    correspondentes": o que se cataloga e a configuracao de um equipamento, nao
+    cada trecho tocado nela. A media tira o conteudo que sobra em `z_e`, que no
+    vizinho unico decide entre niveis vizinhos.
+    """
+    keys = frame[["arm", "drive_level"]].drop_duplicates().sort_values(["arm", "drive_level"])
+    rows, means = [], []
+    for arm, level in keys.itertuples(index=False):
+        where = ((frame["arm"] == arm) & (frame["drive_level"] == level)).to_numpy()
+        first = frame.iloc[int(np.flatnonzero(where)[0])]
+        rows.append({"file_name": f"(prototipo {arm} d{level})", "arm": arm,
+                     "stratum": first["stratum"], "content_id": "(prototipo)",
+                     "source_audio_id": "(prototipo)", "drive_level": level,
+                     "drive_db_equivalente": first["drive_db_equivalente"]})
+        means.append(np.asarray(vectors[where], dtype=np.float64).mean(axis=0))
+    return pd.DataFrame(rows), np.asarray(means, dtype=np.float32)
+
+
+def _refuse_shared_recordings(query_frame: pd.DataFrame, catalog_frame: pd.DataFrame) -> None:
+    # Por gravacao, nao so por trecho: dois trechos da mesma execucao tambem vazam.
+    if set(query_frame["source_audio_id"]) & set(catalog_frame["source_audio_id"]):
+        raise ValueError(
+            "consulta e catalogo compartilham conteudo: o acerto poderia vir de "
+            "reconhecer a execucao, e nao o ajuste"
+        )
+
+
 # --- a tarefa -----------------------------------------------------------------
 @dataclass(frozen=True)
 class RetrievalResult:
@@ -73,12 +103,7 @@ def retrieve(
     catalog_vectors: np.ndarray,
 ) -> pd.DataFrame:
     """Uma linha por consulta, com o que foi recuperado e o que era certo."""
-    # Por gravacao, nao so por trecho: dois trechos da mesma execucao tambem vazam.
-    if set(query_frame["source_audio_id"]) & set(catalog_frame["source_audio_id"]):
-        raise ValueError(
-            "consulta e catalogo compartilham conteudo: o acerto poderia vir de "
-            "reconhecer a execucao, e nao o ajuste"
-        )
+    _refuse_shared_recordings(query_frame, catalog_frame)
     picks, dists = nearest(query_vectors, catalog_vectors)
     picks, dists = picks[:, 0], dists[:, 0]
     hit = catalog_frame.iloc[picks]
@@ -149,11 +174,13 @@ def retrieve_by_arm(
     query_vectors: np.ndarray,
     catalog_vectors: np.ndarray,
     catalog_arms: str = "outros",
+    by_prototype: bool = False,
 ) -> RetrievalResult:
     """A tarefa do POC II sobre uma representacao qualquer das duas particoes.
 
     E o protocolo unico que avalia o B0 e o codigo aprendido. `catalog_arms`
-    (`CATALOG_ARMS`) diz que arms do catalogo entram na busca de cada consulta.
+    (`CATALOG_ARMS`) diz que arms do catalogo entram na busca de cada consulta;
+    com `by_prototype`, o catalogo e um item por (arm, nivel) (`prototypes`).
     """
     if catalog_arms not in CATALOG_ARMS:
         raise ValueError(f"catalog_arms desconhecido: {catalog_arms!r}. Ha {CATALOG_ARMS}")
@@ -162,6 +189,10 @@ def retrieve_by_arm(
             f"tabelas e vetores desalinhados: {len(queries)}/{len(query_vectors)} "
             f"consultas, {len(catalog)}/{len(catalog_vectors)} catalogo"
         )
+    if by_prototype:
+        # A media apaga a gravacao de cada item: a checagem vem antes dela.
+        _refuse_shared_recordings(queries, catalog)
+        catalog, catalog_vectors = prototypes(catalog, catalog_vectors)
     parts: List[pd.DataFrame] = []
     for arm in sorted(queries["arm"].unique()):
         q_where = np.flatnonzero((queries["arm"] == arm).to_numpy())
@@ -186,10 +217,56 @@ def retrieve_by_arm(
             for arm, part in predictions.groupby("query_arm", sort=True)
         },
         "catalog_arms": catalog_arms,
+        "by_prototype": by_prototype,
         "alphabet": sizes,
         **_context(queries),
     }
     return RetrievalResult(predictions=predictions, metrics=metrics)
+
+
+def retrieve_pairs(
+    queries: pd.DataFrame,
+    catalog: pd.DataFrame,
+    query_vectors: np.ndarray,
+    catalog_vectors: np.ndarray,
+) -> pd.DataFrame:
+    """A busca com o catalogo de um arm so por vez: uma linha por (arm da
+    consulta, arm do catalogo, leitura), com `vizinho` (o render mais proximo) e
+    `prototipo` (`prototypes`).
+
+    E o caso de uso da proposta, em que o catalogo e o do equipamento que se
+    tem, e nao os outros sete juntos, que deixam a consulta escolher o parceiro
+    mais facil. A diagonal e o controle no proprio arm com o catalogo do mesmo
+    tamanho dos outros pares.
+    """
+    rows: List[Dict[str, object]] = []
+    for arm in sorted(catalog["arm"].unique()):
+        keep = (catalog["arm"] == arm).to_numpy()
+        for reading, by_prototype in (("vizinho", False), ("prototipo", True)):
+            result = retrieve_by_arm(queries, catalog[keep].reset_index(drop=True),
+                                     query_vectors, catalog_vectors[keep],
+                                     catalog_arms="todos", by_prototype=by_prototype)
+            for query_arm, numbers in result.metrics["per_query_arm"].items():
+                rows.append({"query_arm": query_arm, "catalog_arm": str(arm),
+                             "reading": reading,
+                             "drive_exact": numbers["drive_level"]["exact"],
+                             "mae_db": numbers["mae_db"]})
+    return pd.DataFrame(rows)
+
+
+def pair_summary(pairs: pd.DataFrame) -> Dict[str, Dict[str, float]]:
+    """Por leitura, a media dos pares de arms diferentes, a da diagonal e o pior par."""
+    out: Dict[str, Dict[str, float]] = {}
+    for reading, part in pairs.groupby("reading", sort=True):
+        same = part["query_arm"] == part["catalog_arm"]
+        out[str(reading)] = {
+            "cross_drive_exact": float(part.loc[~same, "drive_exact"].mean()),
+            "cross_mae_db": float(part.loc[~same, "mae_db"].mean()),
+            "same_drive_exact": float(part.loc[same, "drive_exact"].mean()),
+            "same_mae_db": float(part.loc[same, "mae_db"].mean()),
+            "worst_drive_exact": float(part.loc[~same, "drive_exact"].min()),
+        }
+    return out
 
 
 # --- baseline B0 --------------------------------------------------------------
@@ -345,9 +422,11 @@ def drive_range(frame: pd.DataFrame) -> Tuple[float, float]:
 
 def direct_readout(queries: pd.DataFrame, train_frame: pd.DataFrame,
                    predicted: np.ndarray) -> Dict[str, object]:
-    """O controle escalar lido sem catalogo: o degrau da escada mais proximo, como no B1."""
+    """O controle escalar lido sem catalogo: o degrau da escada mais proximo, como no
+    B1. O agregado, com `per_query_arm` ao lado (o `visto` do leave-one-out)."""
     lo, hi = drive_range(train_frame)
-    return readout(queries, lo + predicted * (hi - lo), "(leitura direta)").metrics["overall"]
+    metrics = readout(queries, lo + predicted * (hi - lo), "(leitura direta)").metrics
+    return {**metrics["overall"], "per_query_arm": metrics["per_query_arm"]}
 
 
 def evaluate(model, frames: Mapping[str, pd.DataFrame], stores: Mapping[str, object],
@@ -362,11 +441,20 @@ def evaluate(model, frames: Mapping[str, pd.DataFrame], stores: Mapping[str, obj
             f"catalogo, ha {sorted(arms)}. Use evaluate_at_end=False e meca "
             f"por fora."
         )
-    (cross, same), z_query = search(model, frames, stores, standardizer, split, batch,
-                                    catalog_arms=("outros", "mesmo"))
+    queries, catalog = frames[query_key], frames[catalog_key]
+    z_query = embed(model, stores[query_key], standardizer, batch)
+    z_catalog = embed(model, stores[catalog_key], standardizer, batch)
+    cross = retrieve_by_arm(queries, catalog, z_query, z_catalog)
+    same = retrieve_by_arm(queries, catalog, z_query, z_catalog, catalog_arms="mesmo")
+    prototype = retrieve_by_arm(queries, catalog, z_query, z_catalog, by_prototype=True)
+    pairs = retrieve_pairs(queries, catalog, z_query, z_catalog)
     metrics: Dict[str, object] = dict(cross.metrics)
     metrics["split"] = split
     metrics["same_arm_control"] = same.metrics["overall"]
+    metrics["prototype"] = {"overall": prototype.metrics["overall"],
+                            "per_query_arm": prototype.metrics["per_query_arm"]}
+    metrics["pairs"] = pairs.to_dict("records")
+    metrics["pair_summary"] = pair_summary(pairs)
     if z_query.shape[1] == 1:
         metrics["direct_readout"] = direct_readout(frames[query_key], frames["train"],
                                                    z_query[:, 0])

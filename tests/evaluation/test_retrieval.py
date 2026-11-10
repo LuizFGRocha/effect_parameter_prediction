@@ -8,8 +8,11 @@ import pytest
 from gefx.evaluation.retrieval import (
     alphabet,
     nearest,
+    pair_summary,
+    prototypes,
     retrieve,
     retrieve_by_arm,
+    retrieve_pairs,
     score,
 )
 
@@ -170,6 +173,58 @@ def test_the_same_arm_control_only_searches_the_query_arm():
     assert set(every.predictions["retrieved_arm"]) <= set(arms)
     with pytest.raises(ValueError, match="catalog_arms"):
         retrieve_by_arm(queries, catalog, *vectors, catalog_arms="diagonal")
+
+
+def test_the_prototype_catalog_has_one_item_per_arm_and_level():
+    catalog = _multi_arm(["m0", "m1"], ["k0", "k1", "k2"], "catalog")
+    frame, vectors = prototypes(catalog, _onehot(catalog))
+    assert len(frame) == 2 * 4
+    assert not frame.duplicated(["arm", "drive_level"]).any()
+    assert vectors.argmax(axis=1).tolist() == frame["drive_level"].tolist()
+    assert frame["drive_db_equivalente"].tolist() == [5.0, 10.0, 15.0, 20.0] * 2
+
+
+def test_the_prototype_averages_out_what_differs_between_renders_of_a_level():
+    """Um ruido de conteudo maior que a distancia entre niveis engana o vizinho
+    unico; na media dos renders do nivel ele some."""
+    queries = _multi_arm(["m0", "m1"], ["q0"], "query")
+    catalog = _multi_arm(["m0", "m1"], [f"k{i}" for i in range(40)], "catalog")
+    rng = np.random.default_rng(0)
+    noisy = _onehot(catalog) + rng.normal(0, 1.5, (len(catalog), 8)).astype(np.float32)
+    single = retrieve_by_arm(queries, catalog, _onehot(queries), noisy)
+    averaged = retrieve_by_arm(queries, catalog, _onehot(queries), noisy, by_prototype=True)
+    assert averaged.metrics["overall"]["drive_level"]["exact"] == 1.0
+    assert single.metrics["overall"]["drive_level"]["exact"] < 1.0
+    assert not (averaged.predictions["query_arm"]
+                == averaged.predictions["retrieved_arm"]).any()
+
+
+def test_the_prototype_catalog_still_refuses_a_shared_recording():
+    """A media apaga a gravacao de cada item; a checagem tem de vir antes."""
+    queries = _multi_arm(["m0", "m1"], ["c0"], "query")
+    catalog = _multi_arm(["m0", "m1"], ["c0", "k1"], "catalog")
+    with pytest.raises(ValueError, match="compartilham"):
+        retrieve_by_arm(queries, catalog, _onehot(queries), _onehot(catalog),
+                        by_prototype=True)
+
+
+def test_the_pairs_search_one_catalog_arm_at_a_time():
+    arms = ["m0", "m1", "m2"]
+    queries = _multi_arm(arms, ["q0", "q1"], "query")
+    catalog = _multi_arm(arms, ["k0", "k1"], "catalog")
+    codes = _onehot(catalog)
+    codes[(catalog["arm"] == "m2").to_numpy()] = 0.0  # o catalogo do m2 nao diz nada
+    codes[(catalog["arm"] == "m2").to_numpy(), 0] = 1.0
+    pairs = retrieve_pairs(queries, catalog, _onehot(queries), codes)
+    assert len(pairs) == 3 * 3 * 2
+    exact = pairs[pairs["reading"] == "vizinho"].set_index(["query_arm", "catalog_arm"])
+    assert exact.loc[("m0", "m1"), "drive_exact"] == 1.0
+    assert exact.loc[("m0", "m2"), "drive_exact"] == pytest.approx(0.25)
+    summary = pair_summary(pairs)["vizinho"]
+    # A diagonal (m0-m0, m1-m1, m2-m2) fica fora da media entre arms.
+    assert summary["cross_drive_exact"] == pytest.approx((4 * 1.0 + 2 * 0.25) / 6)
+    assert summary["same_drive_exact"] == pytest.approx((1.0 + 1.0 + 0.25) / 3)
+    assert summary["worst_drive_exact"] == pytest.approx(0.25)
 
 
 def test_the_readout_answers_with_the_ladder_step_like_the_search():

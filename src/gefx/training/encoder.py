@@ -314,6 +314,13 @@ def summarize(metrics: Dict[str, object]) -> Dict[str, float]:
         "mae_db": float(overall["mae_db"]),
         "same_arm_drive_exact": float(same["drive_level"]["exact"]),
     }
+    if "prototype" in metrics:  # o catalogo por configuracao e os pares de arms
+        out["prototype_drive_exact"] = float(
+            metrics["prototype"]["overall"]["drive_level"]["exact"])  # type: ignore[index]
+        out["prototype_mae_db"] = float(metrics["prototype"]["overall"]["mae_db"])  # type: ignore[index]
+        for reading, numbers in metrics["pair_summary"].items():  # type: ignore[union-attr]
+            out[f"par_{reading}_exact"] = float(numbers["cross_drive_exact"])
+            out[f"par_{reading}_mesmo_exact"] = float(numbers["same_drive_exact"])
     if "direct_readout" in metrics:  # so o regressor
         direct = metrics["direct_readout"]  # type: ignore[index]
         out["direct_drive_exact"] = float(direct["drive_level"]["exact"])

@@ -230,3 +230,40 @@ def test_transfer_cost_leaves_out_the_centered_search(tmp_path):
     custo = transfer_cost(pd.concat([resumo, centrada]), _metrics(tmp_path)).set_index("arm")
     assert custo.loc["lsp-tanh", "custo_pontos"] == pytest.approx(2.2, abs=0.05)
     assert int(custo.loc["lsp-tanh", "sementes"]) == 1
+
+
+def test_transfer_cost_reads_each_reading_against_the_same_reading_of_the_seen_arm(tmp_path):
+    """O prototipo do inedito contra o prototipo do visto, e a leitura direta da
+    regressao contra a leitura direta: misturar leituras poria no custo a
+    diferenca entre elas (~9 pontos), que nao e transferencia."""
+    resumo = _resumo().assign(prototipo_exact=0.60, prototipo_mae_db=1.0,
+                              direta_exact=0.70, direta_mae_db=0.8)
+    caminho = tmp_path / "regressao" / "metrics_validacao.json"
+    caminho.parent.mkdir(parents=True)
+    por_arm = lambda exact: {arm: {"drive_level": {"exact": exact}, "mae_db": 1.0}
+                             for arm in ("lsp-tanh", "byod-bigmuff")}
+    caminho.write_text(json.dumps({"per_query_arm": por_arm(0.5),
+                                   "prototype": {"per_query_arm": por_arm(0.65)},
+                                   "direct_readout": {"per_query_arm": por_arm(0.75)}}),
+                       encoding="utf-8")
+    custo = transfer_cost(resumo, tmp_path, technique="regressao").set_index("arm")
+    assert custo.loc["lsp-tanh", "custo_prototipo_pontos"] == pytest.approx(-5.0)
+    assert custo.loc["lsp-tanh", "custo_direta_pontos"] == pytest.approx(-5.0)
+    assert custo.loc["lsp-tanh", "custo_pontos"] == pytest.approx(3.1)
+
+
+def test_leave_one_out_trains_the_technique_it_was_asked(tmp_path, monkeypatch):
+    from gefx.evaluation import loo as modulo
+
+    for arm in ("a", "b", "c"):
+        (tmp_path / arm).mkdir()
+        (tmp_path / arm / "metadata.csv").write_text("")
+    tecnicas = []
+    monkeypatch.setattr(modulo, "_evaluate_held_out", lambda *a, **k: [])
+    monkeypatch.setattr("gefx.training.encoder.train",
+                        lambda config, verbose=True: (
+                            tecnicas.append(config.technique),
+                            Path(config.output_dir).mkdir(parents=True, exist_ok=True)))
+    modulo.leave_one_arm_out(tmp_path, tmp_path / "loo", verbose=False,
+                             technique="regressao")
+    assert tecnicas == ["regressao"] * 3

@@ -5,6 +5,9 @@ Cada execucao treina em N-1 arms e responde com o mesmo modelo:
 - `transferencia`: consulta do arm retirado contra o catalogo dos vistos;
 - `vistos`: consulta dos arms vistos contra o mesmo catalogo (controle interno).
 
+Com `technique="regressao"` e a condicao (2) da proposta: N-1 implementacoes no
+treino sem o contrastivo, lida tambem direto da saida (`direta_*`).
+
 A comparacao certa para o custo de transferencia e o proprio arm no encoder
 treinado com todos (`transfer_cost`), nao a linha `vistos`.
 """
@@ -19,7 +22,13 @@ import pandas as pd
 
 from gefx.data.dataset import FeatureStore
 from gefx.data.grid import DATASET_ROOT, EVAL_SPLITS, arm_dirs, read_dataset, split_file
-from gefx.evaluation.retrieval import center_by_arm, embed, metrics_file, retrieve_by_arm
+from gefx.evaluation.retrieval import (
+    center_by_arm,
+    direct_readout,
+    embed,
+    metrics_file,
+    retrieve_by_arm,
+)
 from gefx.training.encoder import RESULTS_ROOT, EncoderTrainConfig, run_name
 
 DEFAULT_OUTPUT = RESULTS_ROOT / "loo"
@@ -59,16 +68,20 @@ def _evaluate_held_out(run_dir: Path, root: Path, held_out: str, seen: Sequence[
     for label, arms in (("transferencia", [held_out]), ("vistos", list(seen))):
         queries = frames[query_key][frames[query_key]["arm"].isin(arms)].reset_index(drop=True)
         z_query = embed(model, FeatureStore(root, queries), standardizer, batch)
+        # O codigo de uma dimensao (a regressao) tambem se le sem catalogo.
+        direta = (direct_readout(queries, frames["train"], z_query[:, 0])
+                  if z_query.shape[1] == 1 else None)
         # `centrado`: cada arm menos a propria media (`center_by_arm`), inclusive o
         # retirado, cuja media sai das consultas dele, sem rotulo.
         for centered in (False, True):
             zq, zc = ((center_by_arm(queries, z_query), center_by_arm(catalog, z_catalog))
                       if centered else (z_query, z_catalog))
             # Na transferencia o arm retirado ja esta fora do catalogo.
-            result = retrieve_by_arm(queries, catalog, zq, zc,
-                                     catalog_arms=("todos" if label == "transferencia"
-                                                   else "outros"))
-            overall = result.metrics["overall"]
+            modo = "todos" if label == "transferencia" else "outros"
+            overall = retrieve_by_arm(queries, catalog, zq, zc,
+                                      catalog_arms=modo).metrics["overall"]
+            prototipo = retrieve_by_arm(queries, catalog, zq, zc, catalog_arms=modo,
+                                        by_prototype=True).metrics["overall"]
             rows.append({
                 "arm_retirado": held_out,
                 "estrato": str(frames[query_key].loc[frames[query_key]["arm"] == held_out,
@@ -77,6 +90,10 @@ def _evaluate_held_out(run_dir: Path, root: Path, held_out: str, seen: Sequence[
                 "drive_exact": float(overall["drive_level"]["exact"]),
                 "within_one": float(overall["drive_level"]["within_one"]),
                 "mae_db": float(overall["mae_db"]), "n": int(overall["n"]),
+                "prototipo_exact": float(prototipo["drive_level"]["exact"]),
+                "prototipo_mae_db": float(prototipo["mae_db"]),
+                **({"direta_exact": float(direta["drive_level"]["exact"]),
+                    "direta_mae_db": float(direta["mae_db"])} if direta else {}),
             })
     return rows
 
@@ -96,6 +113,7 @@ def leave_one_arm_out(
     seeds: Sequence[int] = (EncoderTrainConfig.seed,),
     verbose: bool = True,
     split: str = "validacao",
+    technique: str = EncoderTrainConfig.technique,
 ) -> pd.DataFrame:
     """Uma execucao por (arm retirado, semente); reaproveita o que ja esta em disco.
 
@@ -117,7 +135,8 @@ def leave_one_arm_out(
                 print(f"[{held_out} fora, semente {semente}]", flush=True)
             if not (run_dir / "run.json").exists():
                 # Quem pontua e `_evaluate_held_out`, logo abaixo.
-                train(EncoderTrainConfig(dataset_root=root, arms=tuple(seen),
+                train(EncoderTrainConfig(dataset_root=root, technique=technique,
+                                         arms=tuple(seen),
                                          steps=steps or EncoderTrainConfig.steps, seed=semente,
                                          evaluate_at_end=False, output_dir=run_dir),
                       verbose=False)
@@ -202,21 +221,37 @@ def arm_diversity_curve(
     return pd.DataFrame(rows)
 
 
+#: As leituras do custo: (sufixo das colunas, coluna do resumo, onde esta o `visto`
+#: por arm nas metricas do encoder com todos os arms).
+_READINGS = (
+    ("", "drive_exact", "mae_db", lambda metrics: metrics["per_query_arm"]),
+    ("_prototipo", "prototipo_exact", "prototipo_mae_db",
+     lambda metrics: metrics["prototype"]["per_query_arm"]),
+    ("_direta", "direta_exact", "direta_mae_db",
+     lambda metrics: metrics["direct_readout"]["per_query_arm"]),
+)
+
+
 def transfer_cost(
     loo: pd.DataFrame,
     encoder_dir: Path = RESULTS_ROOT,
     split: str = "validacao",
+    technique: str = EncoderTrainConfig.technique,
 ) -> pd.DataFrame:
     """Custo de nunca ter visto a implementacao: cada arm retirado contra ele mesmo
-    no encoder treinado com todos, semente a semente (`<encoder_dir>/supcon`,
-    `supcon_s<semente>`). As sementes do encoder diferem alguns pontos por arm, e
-    a media do leave-one-out contra uma semente so poria essa diferenca no custo."""
+    no encoder treinado com todos, semente a semente (`<encoder_dir>/<tecnica>`,
+    `<tecnica>_s<semente>`). As sementes do encoder diferem alguns pontos por arm, e
+    a media do leave-one-out contra uma semente so poria essa diferenca no custo.
+
+    Uma leitura por grupo de colunas: o vizinho unico (sem sufixo), `_prototipo` e,
+    na regressao, `_direta`; as que o resumo ou as metricas nao tem ficam de fora.
+    """
     reference: Dict[int, Dict[str, object]] = {}
 
-    def seen(seed: int) -> Dict[str, object]:
+    def metrics(seed: int) -> Dict[str, object]:
         if seed not in reference:
-            path = Path(encoder_dir) / run_name("supcon", seed) / metrics_file(split)
-            reference[seed] = json.loads(path.read_text(encoding="utf-8"))["per_query_arm"]
+            path = Path(encoder_dir) / run_name(technique, seed) / metrics_file(split)
+            reference[seed] = json.loads(path.read_text(encoding="utf-8"))
         return reference[seed]
 
     transferencia = loo[(loo["condicao"] == "transferencia") & ~loo["centrado"].astype(bool)]
@@ -224,19 +259,27 @@ def transfer_cost(
     for arm, grupo in transferencia.groupby("arm_retirado", sort=False):
         arm = str(arm)
         seeds = [int(seed) for seed in grupo["seed"]]
-        if any(arm not in seen(seed) for seed in seeds):
+        if any(arm not in metrics(seed)["per_query_arm"] for seed in seeds):
             continue
-        visto = np.array([seen(seed)[arm]["drive_level"]["exact"] for seed in seeds], float)
-        inedito = grupo["drive_exact"].to_numpy(float)
-        rows.append({
-            "arm": arm, "estrato": str(grupo.iloc[0]["estrato"]),
-            "visto": float(visto.mean()), "inedito": float(inedito.mean()),
-            "custo_pontos": float((inedito - visto).mean()) * 100,
-            # Com uma semente so, amplitude zero e falta de medida.
-            "sementes": int(len(grupo)),
-            "amplitude_pontos": float(np.ptp(inedito - visto)) * 100,
-            "visto_mae_db": float(np.mean([seen(seed)[arm]["mae_db"] for seed in seeds])),
-            "inedito_mae_db": float(grupo["mae_db"].astype(float).mean()),
-        })
+        row: Dict[str, object] = {"arm": arm, "estrato": str(grupo.iloc[0]["estrato"]),
+                                  # Com uma semente so, amplitude zero e falta de medida.
+                                  "sementes": int(len(grupo))}
+        for suffix, exact, mae, seen in _READINGS:
+            if exact not in grupo or grupo[exact].isna().any():
+                continue
+            try:
+                por_arm = [seen(metrics(seed))[arm] for seed in seeds]
+            except KeyError:
+                continue
+            visto = np.array([numbers["drive_level"]["exact"] for numbers in por_arm], float)
+            inedito = grupo[exact].to_numpy(float)
+            row.update({
+                f"visto{suffix}": float(visto.mean()), f"inedito{suffix}": float(inedito.mean()),
+                f"custo{suffix}_pontos": float((inedito - visto).mean()) * 100,
+                f"amplitude{suffix}_pontos": float(np.ptp(inedito - visto)) * 100,
+                f"visto{suffix}_mae_db": float(np.mean([n["mae_db"] for n in por_arm])),
+                f"inedito{suffix}_mae_db": float(grupo[mae].astype(float).mean()),
+            })
+        rows.append(row)
     table = pd.DataFrame(rows)
     return table.sort_values(["estrato", "arm"]).reset_index(drop=True)
