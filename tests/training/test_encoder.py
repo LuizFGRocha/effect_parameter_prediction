@@ -484,3 +484,37 @@ def test_the_batchnorm_control_runs_with_a_zero_rate():
 def test_a_budget_that_does_not_split_into_validation_epochs_is_refused(tmp_path):
     with pytest.raises(ValueError, match="multiplo"):
         train_module.train(_config(tmp_path, steps=5, eval_every=2), verbose=False)
+
+
+# --- os termos de independencia (HSIC) ---------------------------------------
+def test_the_independence_terms_train_and_leave_the_saved_model_unchanged(tmp_path):
+    """A saida extra `[z_e | z_c]` nao tem pesos: o que se grava e se recarrega
+    e o encoder de duas cabecas de sempre."""
+    from gefx.evaluation.probes import embed_run
+
+    manifest = train_module.train(
+        _config(tmp_path, architecture=TWO_HEADS, batch_by="content", steps=4, eval_every=2,
+                hsic_content=1.0, hsic_arm=1.0),
+        verbose=False)
+    out = tmp_path / "out"
+    history = json.loads((out / "history.json").read_text())
+    assert all(np.isfinite(v) for v in history["loss"])
+    assert manifest["config"]["hsic_content"] == 1.0 and manifest["config"]["hsic_arm"] == 1.0
+    _, frame, z_c = embed_run(out, manifest["config"]["dataset_root"], code="z_c")
+    assert z_c.shape == (len(frame), 3)
+
+
+def test_the_arm_term_alone_trains_the_single_head_encoder(tmp_path):
+    manifest = train_module.train(_config(tmp_path, hsic_arm=1.0, steps=2), verbose=False)
+    assert manifest["summary"]["drive_exact"] >= 0.0
+
+
+def test_the_content_term_needs_the_content_head(tmp_path):
+    with pytest.raises(ValueError, match="content_dim"):
+        train_module.train(_config(tmp_path, hsic_content=1.0), verbose=False)
+
+
+def test_the_independence_terms_belong_to_the_encoder(tmp_path):
+    with pytest.raises(ValueError, match="supcon"):
+        train_module.train(_config(tmp_path, technique="regressao", hsic_arm=1.0),
+                           verbose=False)

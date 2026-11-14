@@ -8,6 +8,10 @@
   outro: nao ha adversario nem ortogonalidade, que no estudo antigo nao tiraram
   a implementacao. Precisa do batch por trecho
   (`batch_by="content"`), o unico com positivos de conteudo;
+  Com `hsic_content` e/ou `hsic_arm`, soma-se um termo de independencia
+  (`hsic.py`, o CKA de Kornblith et al. 2019): `z_e` contra `z_c`, e `z_e`
+  contra o pedal da linha. Sugestao da orientacao (2026-11-12), medida num
+  branch a parte; a medida sem treino esta em `gefx disent independence`;
 - `regressao`: a mesma CNN com uma saida so, o drive em dB normalizado, por MSE
   (o regressor do POC I). Controla se `z_e` precisa de mais de uma dimensao
   para o nivel;
@@ -98,6 +102,10 @@ class EncoderTrainConfig:
     #: A classe do P x K: `level` (o nivel de drive) ou `content` (o trecho, em
     #: `views_per_class` niveis; o que a cabeca de conteudo exige).
     batch_by: str = "level"
+    #: Pesos dos termos de independencia (`hsic.py`), somados ao SupCon: CKA entre
+    #: `z_e` e `z_c` (exige `content_dim`) e entre `z_e` e o pedal. 0 desliga.
+    hsic_content: float = 0.0
+    hsic_arm: float = 0.0
     #: O fim do cosseno, em fracao da taxa inicial: `0.1 ** 3`, como no original.
     lr_min_fraction: float = 1e-3
     temperature: float = DEFAULT_TEMPERATURE
@@ -201,6 +209,10 @@ def train(config: EncoderTrainConfig, verbose: bool = True) -> Dict[str, object]
         # aprenderia nada, sem erro nenhum.
         raise ValueError("a cabeca de conteudo precisa do batch por trecho "
                          "(batch_by='content'): por nivel quase nao ha positivo de conteudo")
+    if (config.hsic_content or config.hsic_arm) and config.technique != "supcon":
+        raise ValueError("os termos de independencia sao do encoder (technique='supcon')")
+    if config.hsic_content and not config.architecture.content_dim:
+        raise ValueError("hsic_content precisa da cabeca de conteudo (content_dim)")
     set_global_seeds(config.seed, deterministic=config.deterministic)
     jit_compile = not config.deterministic
     started = time.time()
@@ -229,8 +241,25 @@ def train(config: EncoderTrainConfig, verbose: bool = True) -> Dict[str, object]
         loss = [supcon_loss(config.temperature), supcon_loss(config.temperature)]
     else:
         labels, loss = index.level_label, supcon_loss(config.temperature)
-    model.compile(optimizer=keras.optimizers.Adam(learning_rate=learning_rate(config)),
-                  loss=loss, jit_compile=jit_compile)
+    # Com os termos de independencia, o `fit` roda sobre uma saida a mais, `[z_e |
+    # z_c]` rotulada pelo pedal; ela nao tem pesos, entao `model` (o que se grava e
+    # se recarrega) e o mesmo de sempre.
+    fitted_model = model
+    if config.hsic_content or config.hsic_arm:
+        from keras import layers, models
+
+        from gefx.training.hsic import independence_loss
+
+        outputs = list(model.outputs)
+        joined = (layers.Concatenate()(outputs) if len(outputs) > 1
+                  else layers.Identity()(outputs[0]))
+        fitted_model = models.Model(model.inputs, [*outputs, joined])
+        labels = (*(labels if isinstance(labels, tuple) else (labels,)), index.arm_label)
+        loss = [*(loss if isinstance(loss, list) else [loss]),
+                independence_loss(config.architecture.effect_dim, config.hsic_content,
+                                  config.hsic_arm)]
+    fitted_model.compile(optimizer=keras.optimizers.Adam(learning_rate=learning_rate(config)),
+                         loss=loss, jit_compile=jit_compile)
 
     checkpoints = []
     history: Dict[str, list] = {}
@@ -261,7 +290,7 @@ def train(config: EncoderTrainConfig, verbose: bool = True) -> Dict[str, object]
             stopper = keras.callbacks.EarlyStopping(
                 monitor="val_mae_db", mode="min", patience=steps, restore_best_weights=True)
             callbacks = [keras.callbacks.LambdaCallback(on_epoch_end=on_epoch_end), stopper]
-        fitted = model.fit(stores["train"].batches(blocks, standardizer, labels),
+        fitted = fitted_model.fit(stores["train"].batches(blocks, standardizer, labels),
                            epochs=steps // epoch_steps, steps_per_epoch=epoch_steps,
                            shuffle=False, callbacks=callbacks, verbose=0)
         history = {key: [float(value) for value in values]

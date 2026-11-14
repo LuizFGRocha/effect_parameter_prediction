@@ -39,13 +39,13 @@ class GridIndex:
         self.arms: List[str] = sorted(self.frame["arm"].unique())
 
         #: O indice de cada linha em cada fator: os rotulos do treino.
-        self.content_label, self.level_label, arm_label = (
+        self.content_label, self.level_label, self.arm_label = (
             self.frame[column].map({value: i for i, value in enumerate(values)}).to_numpy()
             for column, values in zip(FACTOR_COLUMNS, (self.contents, self.levels, self.arms))
         )
         self.lookup = np.full((len(self.contents), len(self.levels), len(self.arms)), -1,
                               dtype=np.int64)
-        self.lookup[self.content_label, self.level_label, arm_label] = np.arange(len(self.frame))
+        self.lookup[self.content_label, self.level_label, self.arm_label] = np.arange(len(self.frame))
 
         holes = int((self.lookup < 0).sum())
         if holes:

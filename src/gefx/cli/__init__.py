@@ -201,7 +201,7 @@ def _write_table(tabela, destino: Path) -> None:
 
 #: Flags de `gefx disent train` que vao direto para o `EncoderTrainConfig`. Sem a
 #: flag, fica o padrao dele: os numeros nao se repetem aqui.
-_TRAIN_FLAGS = ("steps", "seed", "batch_by")
+_TRAIN_FLAGS = ("steps", "seed", "batch_by", "hsic_content", "hsic_arm")
 
 
 def _cmd_disent_train(args: argparse.Namespace) -> None:
@@ -538,6 +538,12 @@ def build_parser() -> argparse.ArgumentParser:
     disent_train.add_argument("--content-dim", type=int, default=None,
                               help="Largura de z_c, a cabeca de conteudo (padrao 0: sem "
                                    "ela). Exige --batch-by content.")
+    disent_train.add_argument("--hsic-content", type=float, default=None,
+                              help="Peso do CKA (HSIC normalizado) entre z_e e z_c, somado "
+                                   "ao SupCon (padrao 0: desligado). Exige --content-dim.")
+    disent_train.add_argument("--hsic-arm", type=float, default=None,
+                              help="Peso do CKA entre z_e e o pedal de cada linha (padrao "
+                                   "0: desligado).")
     disent_train.set_defaults(func=_cmd_disent_train)
 
     disent_between = disent_sub.add_parser(
