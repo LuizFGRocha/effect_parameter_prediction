@@ -27,5 +27,6 @@ done
 for degrau in trecho conteudo; do
   gefx disent evaluate --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
   gefx disent probe --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
+  gefx disent independence --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
 done
 gefx disent plots --split teste

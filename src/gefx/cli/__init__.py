@@ -244,6 +244,16 @@ def _cmd_disent_probe(args: argparse.Namespace) -> None:
     _write_table(tabela, raiz / split_file("sondas", args.split, "csv"))
 
 
+def _cmd_disent_independence(args: argparse.Namespace) -> None:
+    from gefx.data.grid import split_file
+    from gefx.evaluation.independence import independence_study
+
+    raiz = _results_dir(args)
+    tabela = independence_study(raiz, _dataset_root(args), split=args.split,
+                                **_given(args, "runs", "permutations", "seed"))
+    _write_table(tabela, raiz / split_file("independencia", args.split, "csv"))
+
+
 def _cmd_disent_diversity(args: argparse.Namespace) -> None:
     from gefx.evaluation.loo import arm_diversity_curve, summary_file
 
@@ -565,6 +575,21 @@ def build_parser() -> argparse.ArgumentParser:
     disent_probe.add_argument("--folds", type=int, default=None)
     disent_probe.add_argument("--seed", type=int, default=None)
     disent_probe.set_defaults(func=_cmd_disent_probe)
+
+    disent_independence = disent_sub.add_parser(
+        "independence",
+        help="HSIC normalizado (CKA) entre z_e e z_c, e de cada um contra o trecho: "
+             "quao independentes os codigos ja sao.",
+    )
+    disent_independence.add_argument("--results-dir", default=None)
+    disent_independence.add_argument("--output-root", default=None)
+    disent_independence.add_argument("--run", dest="runs", action="append", default=None,
+                                     help="Repetivel. Padrao: toda execucao em --results-dir.")
+    _add_split(disent_independence, help="Mede no catalogo dessa busca, como as sondas.")
+    disent_independence.add_argument("--permutations", type=int, default=None,
+                                     help="Embaralhamentos do nulo por linha (padrao 3).")
+    disent_independence.add_argument("--seed", type=int, default=None)
+    disent_independence.set_defaults(func=_cmd_disent_independence)
 
     disent_loo = disent_sub.add_parser(
         "loo", help="Leave-one-arm-out: a transferencia para implementacao inedita.")

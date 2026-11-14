@@ -32,6 +32,7 @@ done
 for degrau in trecho conteudo; do
   echo "== sondas $degrau $(date)"
   gefx disent probe --output-root "$dados" --results-dir "$saida/$degrau"
+  gefx disent independence --output-root "$dados" --results-dir "$saida/$degrau"
 done
 
 sementes() { for s in supcon supcon_s2 supcon_s3; do echo "--$1 $2/$s"; done; }
