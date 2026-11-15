@@ -89,11 +89,11 @@ def test_a_label_side_uses_the_equality_kernel():
 
 
 def test_independence_skips_pairs_whose_side_is_missing():
-    """Uma execucao de uma cabeca so tem `z_e`: sobra o par contra o trecho."""
+    """Uma execucao de uma cabeca so tem `z_e`: sobram os pares contra o trecho e o pedal."""
     frame = _frame()
     z_e = np.random.default_rng(6).normal(size=(len(frame), 4))
     rows = independence({"z_e": z_e}, frame, permutations=1)
-    assert [(r["x"], r["y"]) for r in rows] == [("z_e", "content_id")]
+    assert [(r["x"], r["y"]) for r in rows] == [("z_e", "content_id"), ("z_e", "arm")]
     two = independence({"z_e": z_e, "z_c": z_e[:, :2]}, frame, permutations=1)
     assert [(r["x"], r["y"]) for r in two] == list(PAIRS)
 
@@ -152,5 +152,5 @@ def test_the_study_reads_z_c_only_from_two_head_runs(tmp_path, monkeypatch):
     table = independence_study(tmp_path, tmp_path, permutations=1)
     assert pedidos == [("duas", "z_e"), ("duas", "z_c"), ("uma", "z_e")]
     assert len(table[table["run"] == "duas"]) == 2 * len(PAIRS)
-    assert len(table[table["run"] == "uma"]) == 2
+    assert len(table[table["run"] == "uma"]) == 2 * 2
     assert set(table["within"]) == {"drive_level", ""}

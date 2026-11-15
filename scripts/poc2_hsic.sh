@@ -19,6 +19,19 @@ raiz=${RAIZ:-results/disent/v2/validacao}
 saida=$raiz/hsic
 base=(--output-root "$dados" --technique supcon --batch-by content --content-dim 32)
 
+if [ "${FASE:-1}" = controle ]; then
+  # O rotulo de pedal embaralhado, no mesmo λ do termo de pedal: separa
+  # independencia de efeito generico do termo sobre o z_e.
+  for semente in 20260908 2 3; do
+    echo "== pedal embaralhado λ=$LAMBDA_PEDAL semente $semente $(date)"
+    gefx disent train "${base[@]}" --seed "$semente" --hsic-arm "$LAMBDA_PEDAL" \
+      --hsic-shuffle-arm --results-dir "$saida/pedal_embaralhado_l$LAMBDA_PEDAL"
+  done
+  pasta=$saida/pedal_embaralhado_l$LAMBDA_PEDAL
+  gefx disent probe --output-root "$dados" --results-dir "$pasta"
+  gefx disent independence --output-root "$dados" --results-dir "$pasta"
+  exit 0
+fi
 if [ "${FASE:-1}" = 1 ]; then
   rodadas=("conteudo 1 20260908" "conteudo 10 20260908" "pedal 1 20260908" "pedal 10 20260908")
 else

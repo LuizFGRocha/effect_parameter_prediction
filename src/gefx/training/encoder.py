@@ -106,6 +106,10 @@ class EncoderTrainConfig:
     #: `z_e` e `z_c` (exige `content_dim`) e entre `z_e` e o pedal. 0 desliga.
     hsic_content: float = 0.0
     hsic_arm: float = 0.0
+    #: Controle do `hsic_arm`: o rotulo de pedal de cada linha trocado por um
+    #: sorteado (permutacao fixa pela semente), sem relacao com o pedal real. Se o
+    #: termo ainda limpar o `z_e`, o efeito e generico e nao independencia.
+    hsic_shuffle_arm: bool = False
     #: O fim do cosseno, em fracao da taxa inicial: `0.1 ** 3`, como no original.
     lr_min_fraction: float = 1e-3
     temperature: float = DEFAULT_TEMPERATURE
@@ -211,6 +215,8 @@ def train(config: EncoderTrainConfig, verbose: bool = True) -> Dict[str, object]
                          "(batch_by='content'): por nivel quase nao ha positivo de conteudo")
     if (config.hsic_content or config.hsic_arm) and config.technique != "supcon":
         raise ValueError("os termos de independencia sao do encoder (technique='supcon')")
+    if config.hsic_shuffle_arm and not config.hsic_arm:
+        raise ValueError("hsic_shuffle_arm e o controle do hsic_arm: precisa dele")
     if config.hsic_content and not config.architecture.content_dim:
         raise ValueError("hsic_content precisa da cabeca de conteudo (content_dim)")
     set_global_seeds(config.seed, deterministic=config.deterministic)
@@ -254,7 +260,10 @@ def train(config: EncoderTrainConfig, verbose: bool = True) -> Dict[str, object]
         joined = (layers.Concatenate()(outputs) if len(outputs) > 1
                   else layers.Identity()(outputs[0]))
         fitted_model = models.Model(model.inputs, [*outputs, joined])
-        labels = (*(labels if isinstance(labels, tuple) else (labels,)), index.arm_label)
+        arm_label = index.arm_label
+        if config.hsic_shuffle_arm:
+            arm_label = np.random.default_rng(config.seed).permutation(arm_label)
+        labels = (*(labels if isinstance(labels, tuple) else (labels,)), arm_label)
         loss = [*(loss if isinstance(loss, list) else [loss]),
                 independence_loss(config.architecture.effect_dim, config.hsic_content,
                                   config.hsic_arm)]

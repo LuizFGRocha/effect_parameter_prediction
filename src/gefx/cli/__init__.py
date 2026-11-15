@@ -221,6 +221,7 @@ def _cmd_disent_train(args: argparse.Namespace) -> None:
     base = EncoderTrainConfig(
         dataset_root=_dataset_root(args),
         deterministic=args.deterministic,
+        hsic_shuffle_arm=args.hsic_shuffle_arm,
         architecture=architecture,
         **flags,
     )
@@ -544,6 +545,9 @@ def build_parser() -> argparse.ArgumentParser:
     disent_train.add_argument("--hsic-arm", type=float, default=None,
                               help="Peso do CKA entre z_e e o pedal de cada linha (padrao "
                                    "0: desligado).")
+    disent_train.add_argument("--hsic-shuffle-arm", action="store_true",
+                              help="Controle do --hsic-arm: rotulo de pedal embaralhado, sem "
+                                   "relacao com o pedal real.")
     disent_train.set_defaults(func=_cmd_disent_train)
 
     disent_between = disent_sub.add_parser(
@@ -584,7 +588,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     disent_independence = disent_sub.add_parser(
         "independence",
-        help="HSIC normalizado (CKA) entre z_e e z_c, e de cada um contra o trecho: "
+        help="HSIC normalizado (CKA) entre z_e e z_c, e contra o trecho e o pedal: "
              "quao independentes os codigos ja sao.",
     )
     disent_independence.add_argument("--results-dir", default=None)

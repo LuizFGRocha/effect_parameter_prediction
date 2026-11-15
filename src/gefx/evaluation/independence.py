@@ -26,11 +26,12 @@ import pandas as pd
 
 from gefx.data.grid import DATASET_ROOT
 
-#: Os pares medidos e o que se espera de cada um. `content_id` e o rotulo de
-#: trecho, por um kernel de igualdade.
+#: Os pares medidos e o que se espera de cada um. `content_id` (o trecho) e
+#: `arm` (o pedal) entram por um kernel de igualdade.
 PAIRS: Dict[tuple, str] = {
     ("z_e", "z_c"): "deve sair",
     ("z_e", "content_id"): "deve sair",
+    ("z_e", "arm"): "deve sair",
     ("z_c", "content_id"): "deve ficar",
 }
 

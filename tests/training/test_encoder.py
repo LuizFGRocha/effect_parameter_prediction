@@ -518,3 +518,11 @@ def test_the_independence_terms_belong_to_the_encoder(tmp_path):
     with pytest.raises(ValueError, match="supcon"):
         train_module.train(_config(tmp_path, technique="regressao", hsic_arm=1.0),
                            verbose=False)
+
+
+def test_the_shuffled_arm_control_trains_and_needs_the_arm_term(tmp_path):
+    manifest = train_module.train(_config(tmp_path, hsic_arm=1.0, hsic_shuffle_arm=True),
+                                  verbose=False)
+    assert manifest["config"]["hsic_shuffle_arm"] is True
+    with pytest.raises(ValueError, match="hsic_arm"):
+        train_module.train(_config(tmp_path, hsic_shuffle_arm=True), verbose=False)
