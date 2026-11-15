@@ -331,32 +331,43 @@ before (`batch_by` was called `config`, and `classes_per_batch`/`views_per_class
 were `configs_per_batch`/`views_per_config`, until 2026-10-31; old manifests keep the
 old names, nothing reads them). `poc2` (one head) stays the report's encoder; the rungs are `poc2` →
 `--batch-by content` → `+ --content-dim 32`. `gefx disent probe` also probes `z_c`
-(column `code`). `gefx disent independence` measures how independent the codes already are
-(2026-11-12, after the advisor suggested an HSIC independence loss): normalized HSIC =
-CKA (`evaluation/independence.py`, a translation of Kornblith et al.'s official
-notebook, RBF with the median bandwidth) for `z_e`×`z_c`, `z_e`×trecho and `z_c`×trecho,
-within each level and overall, each with a permutation null. Validation, 3 seeds:
-`z_e`×`z_c` 0.027–0.032 within level (null ~0.006; untrained 0.37), overall 0.001;
-`z_e`×trecho within level 0.100 (null 0.023; untrained 0.153; one-head `poc2` 0.097).
-So the two heads are already almost independent, and the content left in `z_e` shows
-against the trecho label, not against `z_c`. In a `batch_by="content"` batch the same
-trecho never appears twice at one level, so a batch HSIC loss couldn't see that
-within-level content either. The loss was not adopted (user, 2026-11-12: report the
-measurement instead).
+(column `code`). `gefx disent independence` measures how independent the codes
+are (2026-11-12, after the advisor suggested an HSIC independence loss): normalized HSIC
+= CKA (`evaluation/independence.py`, a translation of Kornblith et al.'s official
+notebook, RBF with the median bandwidth) for `z_e`×`z_c`, `z_e`×trecho, `z_e`×pedal and
+`z_c`×trecho, within each level and overall, with a permutation null. On the two-head
+runs: `z_e`×`z_c` 0.027–0.032 within level (null ~0.006; untrained 0.37). **This RBF
+measure is insensitive** to what the probes and neighbours see: `z_e`×trecho moves only
+0.153 (untrained) → 0.100, and stays at ~0.095 when the content left in `z_e` halves
+(below). Report it next to the probes, never alone.
 
-**HSIC as a loss** (branch `hsic`, 2026-11-14, the user asked to try it anyway):
-`--hsic-content λ` (CKA `z_e`×`z_c`) and `--hsic-arm λ` (CKA `z_e`×pedal label),
-`training/hsic.py` = the same CKA in TF (bandwidth under `stop_gradient`), added to the
-two-head SupCon; `scripts/poc2_hsic.sh`, `validacao/hsic/`. λ ∈ {1, 10} on seed 1, then
-λ = 10 for both over 3 seeds, paired by seed with `duas_cabecas/conteudo`. The linear
-probes clean up in **every seed**: pedal in `z_e` 43.3 → 29.1% (content term) / 22.2%
-(pedal term; chance 12.5), content 24.7 → 7.8 / 6.5% (chance 0.25), drive 73.9 → 73.6 /
-72.8%. Retrieval doesn't move: 1-NN 65.1 → 64.8 / 64.5 (pedal term lower in all
-seeds, −0.4..−0.8), prototype 73.7 → 73.6 / 74.6 (+2.0 / −0.4 / +1.0), same-arm −1.4 /
-−1.7. And the RBF nHSIC `z_e`×trecho barely moves (0.100 → 0.095 / 0.097, null
-0.023), nor does the 1-NN–prototype gap (8.6 → 8.8 / 10.1 pt): the content is hidden
-from a linear readout, not removed. Pedal λ = 1 (seed 1 only) gave 68.0 / 75.2 but
-cleaned less (pedal 40%); not rerun.
+**HSIC as a loss: a generic regularizer, not independence** (branch `hsic`, 2026-11-14/15;
+the user asked to try it anyway; reviewed by a Fable instance). `--hsic-content λ` (CKA
+`z_e`×`z_c`), `--hsic-arm λ` (CKA `z_e`×pedal label) and its control
+`--hsic-shuffle-arm` (the same term on a fixed random relabeling), `training/hsic.py` =
+the same biased CKA in TF (bandwidth under `stop_gradient`), added to the two-head
+SupCon; `scripts/poc2_hsic.sh`, `validacao/hsic/`. λ ∈ {1, 10} chosen on seed 1 by the
+probes, then λ = 10 over 3 seeds. 3-seed means, base / +`z_e`×`z_c` / +pedal /
++shuffled pedal (validation; content chance is **1%** here, 100 trechos — the 0.25%
+elsewhere is the test catalog):
+- linear probes in `z_e`, within level: pedal 43.3 / 29.1 / 22.2 / 23.4 (chance 12.5),
+  content 24.7 / 7.8 / 6.5 / 6.6, drive 73.9 / 73.6 / 72.8 / 72.1;
+- non-linear (`scratchpad`, not committed): k-NN pedal 26.5 / 19.2 / 15.1 / 16.2,
+  k-NN content 13.7 / 6.3 / 5.5 / 5.9; same trecho as nearest neighbour in another pedal
+  25.3 / 12.2 / 9.9 / 10.0 (untrained 68); within-level effective rank 2.55 / 1.95 /
+  1.98 / 1.96;
+- retrieval: 1-NN 65.1 / 64.8 / 64.5 / 63.8, prototype 73.7 / 73.6 / 74.6 / 73.4 — no
+  detectable change (inside the ±2.5 pt rerun noise).
+**The shuffled-label control reproduces the whole effect**, so the pedal term does not
+work through independence from the pedal: CKA against any batch partition compresses
+`z_e` within the level (rank 2.55 → ~1.96), which takes pedal and content out together
+(the `z_e`×`z_c` term cuts the pedal as much as its own target). The content does fall
+non-linearly too (neighbours 25 → 10%), so "hidden from a linear readout" was wrong.
+Also wrong, and removed: "a content batch can't see within-level content" — the loss
+sees content shared across one trecho's levels. Per-pedal centering (`center_by_arm`)
+does **not** reach the old 14.3% on these runs (pedal probe 57 / 35 / 26%). Report it,
+if at all, as an exploratory regularizer, not as disentanglement. Pedal λ = 1 (seed 1
+only) gave 68.0 / 75.2 but cleaned less (pedal 40%); not rerun.
 
 **What `z_e` contains** (2026-09-27, `supcon` seed 1, catalog split; analysis run by
 hand, numbers to be regenerated by `probe` and `loo`):
