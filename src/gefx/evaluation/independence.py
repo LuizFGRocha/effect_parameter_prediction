@@ -187,9 +187,14 @@ def independence_study(
     split: str = "validacao",
     permutations: int = DEFAULT_PERMUTATIONS,
     seed: int = 0,
+    within_only: bool = False,
 ) -> pd.DataFrame:
     """Os pares de `PAIRS`, dentro de cada nivel e no catalogo todo, para cada
-    execucao em `results_dir` (ou so `runs`), sobre o catalogo de `split`."""
+    execucao em `results_dir` (ou so `runs`), sobre o catalogo de `split`.
+
+    `within_only` deixa so a leitura dentro de cada nivel: no catalogo todo do
+    teste (25.600 renders) os Grams sao 25.600 x 25.600, ~5 GB cada, e esgotaram
+    a memoria da maquina (2026-11-20)."""
     from gefx.evaluation.probes import embed_run
 
     results_dir = Path(results_dir)
@@ -207,7 +212,7 @@ def independence_study(
         if manifest["config"].get("architecture", {}).get("content_dim"):
             codes["z_c"] = embed_run(results_dir / name, dataset_root, split, code="z_c")[2]
         frame = frame.reset_index(drop=True)
-        for within in (WITHIN, None):
+        for within in ((WITHIN,) if within_only else (WITHIN, None)):
             for row in independence(codes, frame, within, permutations, seed):
                 rows.append({"run": name, "technique": manifest["config"]["technique"],
                              "split": split, "n": int(len(frame)), **row})

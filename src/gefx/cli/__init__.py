@@ -251,6 +251,7 @@ def _cmd_disent_independence(args: argparse.Namespace) -> None:
 
     raiz = _results_dir(args)
     tabela = independence_study(raiz, _dataset_root(args), split=args.split,
+                                within_only=args.within_only,
                                 **_given(args, "runs", "permutations", "seed"))
     _write_table(tabela, raiz / split_file("independencia", args.split, "csv"))
 
@@ -599,6 +600,10 @@ def build_parser() -> argparse.ArgumentParser:
     disent_independence.add_argument("--permutations", type=int, default=None,
                                      help="Embaralhamentos do nulo por linha (padrao 3).")
     disent_independence.add_argument("--seed", type=int, default=None)
+    disent_independence.add_argument(
+        "--within-only", action="store_true",
+        help="So dentro de cada nivel, sem a linha do catalogo todo: no teste ela "
+             "monta Grams de 25.600 x 25.600, que nao cabem em 15 GB de RAM.")
     disent_independence.set_defaults(func=_cmd_disent_independence)
 
     disent_loo = disent_sub.add_parser(

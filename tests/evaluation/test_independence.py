@@ -154,3 +154,22 @@ def test_the_study_reads_z_c_only_from_two_head_runs(tmp_path, monkeypatch):
     assert len(table[table["run"] == "duas"]) == 2 * len(PAIRS)
     assert len(table[table["run"] == "uma"]) == 2 * 2
     assert set(table["within"]) == {"drive_level", ""}
+
+
+def test_within_only_drops_the_whole_catalog_row(tmp_path, monkeypatch):
+    from gefx.evaluation import probes
+
+    frame = _frame()
+    (tmp_path / "uma").mkdir()
+    (tmp_path / "uma" / "run.json").write_text("{}", encoding="utf-8")
+
+    def fake(run_dir, *args, code="z_e", **kwargs):
+        manifest = {"config": {"technique": "supcon", "architecture": {}}}
+        return manifest, frame, np.random.default_rng(3).normal(size=(len(frame), 3))
+
+    monkeypatch.setattr(probes, "embed_run", fake)
+    completa = independence_study(tmp_path, tmp_path, permutations=1)
+    dentro = independence_study(tmp_path, tmp_path, permutations=1, within_only=True)
+    assert set(dentro["within"]) == {"drive_level"}
+    pd.testing.assert_frame_equal(
+        dentro, completa[completa["within"] == "drive_level"].reset_index(drop=True))

@@ -27,6 +27,13 @@ done
 for degrau in trecho conteudo; do
   gefx disent evaluate --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
   gefx disent probe --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
-  gefx disent independence --split teste --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
+  # So dentro do nivel: o catalogo todo do teste nao cabe na memoria (Grams de 25.600 x 25.600).
+  gefx disent independence --split teste --within-only --results-dir "results/disent/v2/validacao/duas_cabecas/$degrau"
+done
+# A perda de HSIC (scripts/poc2_hsic.sh), λ = 10, e o controle com pedal embaralhado;
+# a base de comparacao e duas_cabecas/conteudo, acima.
+for variante in conteudo_l10 pedal_l10 pedal_embaralhado_l10; do
+  gefx disent evaluate --split teste --results-dir "results/disent/v2/validacao/hsic/$variante"
+  gefx disent probe --split teste --results-dir "results/disent/v2/validacao/hsic/$variante"
 done
 gefx disent plots --split teste
